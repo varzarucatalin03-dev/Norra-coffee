@@ -997,10 +997,13 @@
         <div class="bg-white p-4 rounded-2xl border border-kraft-200 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p class="text-[11px] font-bold uppercase tracking-wider text-caramel-600">Sincronizare Cloud — Google Sheets (Comenzi &amp; Tab „Setari”)</p>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-caramel-600">Sincronizare Cloud — Google Sheets &amp; Supabase</p>
               <p id="sheets-sync-status" class="text-xs text-espresso-700 mt-0.5">Configurează URL-ul Web App (Apps Script) pentru a sincroniza comenzile și setările magazinului.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button type="button" onclick="testSupabaseConnection()" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-200 text-xs font-bold transition">
+                Test Supabase
+              </button>
               <button type="button" onclick="pushAllSettingsToSheets()" class="px-3 py-2 rounded-xl bg-kraft-100 hover:bg-kraft-200 text-espresso-900 border border-kraft-300 text-xs font-bold transition">
                 Trimite Setările în Sheets
               </button>
@@ -1993,12 +1996,15 @@
         return { ok: false, error: 'Supabase neconfigurat' };
       }
       const baseUrl = SUPABASE_CONFIG.url.replace(/\/+$/, '');
+      const key = String(SUPABASE_CONFIG.publishableKey || '').trim();
       const headers = {
-        apikey: SUPABASE_CONFIG.publishableKey,
-        Authorization: `Bearer ${SUPABASE_CONFIG.publishableKey}`,
+        apikey: key,
         'Content-Type': 'application/json',
         ...(options.headers || {})
       };
+      if (key.startsWith('eyJ') && !headers.Authorization) {
+        headers.Authorization = `Bearer ${key}`;
+      }
       try {
         const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
           ...options,
@@ -2080,98 +2086,26 @@
       });
       if (!res.ok) {
         console.warn('Supabase syncOrderToSupabase error:', res.error);
+        setSheetsSyncStatus(`Eroare Supabase la salvarea comenzii #${order.orderNumber}: ${res.error || 'necunoscută'}`, true);
       }
       return res;
     }
 
-    async function deleteOrderFromSupabase(orderNumber) {
-      if (!orderNumber) return { ok: false };
-      return supabaseRequest(`orders?order_number=eq.${encodeURIComponent(orderNumber)}`, {
-        method: 'DELETE'
-      });
-    }
-
-    async function insertLoyaltyLedgerSupabase(email, delta, reason, orderNumber = null) {
-      const cleanEmail = String(email || '').trim().toLowerCase();
-      const numDelta = Number(delta || 0);
-      if (!cleanEmail || !numDelta) return { ok: false };
-      return supabaseRequest('loyalty_ledger', {
-        method: 'POST',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({
-          email: cleanEmail,
-          delta: numDelta,
-          reason: reason || 'Ajustare puncte',
-          order_number: orderNumber
-        })
-      });
-    }
-
-    async function syncFromSupabase(silent = false) {
-      if (!isSupabaseConfigured()) return;
-      try {
-        const [ordersRes, loyaltyRes, settingsRes] = await Promise.all([
-          supabaseRequest('orders?select=*&order=created_at.desc'),
-          supabaseRequest('loyalty_ledger?select=*&order=created_at.desc'),
-          supabaseRequest('store_settings?id=eq.default&select=*')
-        ]);
-
-        if (ordersRes.ok && Array.isArray(ordersRes.data)) {
-          const sbOrders = ordersRes.data.map(mapSupabaseRowToOrder);
-          const merged = new Map();
-          sbOrders.forEach(o => merged.set(o.orderNumber, o));
-          state.orders.forEach(o => {
-            if (!merged.has(o.orderNumber)) merged.set(o.orderNumber, o);
-          });
-          state.orders = Array.from(merged.values());
-          saveOrders();
-        }
-
-        if (loyaltyRes.ok && Array.isArray(loyaltyRes.data)) {
-          const existingAdj = loadLoyaltyAdjustments();
-          const byKey = new Set(existingAdj.map(a => `${a.email}|${a.orderNumber || ''}|${a.delta}|${a.note}`));
-          loyaltyRes.data.forEach(row => {
-            const entry = {
-              email: String(row.email || '').trim().toLowerCase(),
-              delta: Number(row.delta || 0),
-              orderNumber: row.order_number || null,
-              note: row.reason || 'Supabase',
-              date: row.created_at ? new Date(row.created_at).toLocaleString('ro-RO') : ''
-            };
-            const k = `${entry.email}|${entry.orderNumber || ''}|${entry.delta}|${entry.note}`;
-            if (entry.email && !byKey.has(k)) {
-              byKey.add(k);
-              existingAdj.push(entry);
-            }
-          });
-          saveLoyaltyAdjustments(existingAdj);
-        }
-
-        if (settingsRes.ok && Array.isArray(settingsRes.data) && settingsRes.data[0]) {
-          const row = settingsRes.data[0];
-          if (row.settings && Object.keys(row.settings).length > 0) {
-            state.storeSettings = { ...DEFAULT_STORE_SETTINGS, ...row.settings };
-            saveStoreSettings();
-            applyStoreTextsToDOM();
-          }
-          if (row.catalog_overrides && Object.keys(row.catalog_overrides).length > 0) {
-            applyCatalogOverridesFromObject(row.catalog_overrides);
-            saveCatalogOverridesLocal();
-            renderCatalog();
-          }
-        }
-
-        renderHeroRecommendedCard();
-        renderAdminPanel();
-        renderAdminLoyaltyTab();
-        updateCartUI();
-        if (!silent) {
-          showToast('Datele au fost sincronizate cu Supabase.');
-        }
-      } catch (e) {
-        if (!silent) {
-          showToast('Nu s-a putut finaliza sincronizarea cu Supabase.');
-        }
+    async function testSupabaseConnection() {
+      if (!isSupabaseConfigured()) {
+        setSheetsSyncStatus('Supabase nu este configurat (lipsește URL sau cheia).', true);
+        showToast('Supabase nu este configurat.');
+        return;
+      }
+      setSheetsSyncStatus('Se testează conexiunea la Supabase...');
+      const res = await supabaseRequest('orders?select=order_number&limit=1');
+      if (res.ok) {
+        setSheetsSyncStatus('Conexiune Supabase OK (tabelul orders este accesibil).');
+        showToast('Conexiunea la Supabase funcționează!');
+        await syncFromSupabase(false);
+      } else {
+        setSheetsSyncStatus(`Eroare Supabase (${res.status || 'rețea'}): ${res.error}. Verifică cheia anon (JWT) din Project Settings -> API.`, true);
+        showToast(`Eroare Supabase: ${res.error}`);
       }
     }
 
@@ -2185,6 +2119,82 @@
           catalog_overrides: buildCatalogOverridesObject()
         })
       });
+    }
+
+    async function deleteOrderFromSupabase(orderNumber) {
+      if (!isSupabaseConfigured() || !orderNumber) return { ok: false };
+      const encoded = encodeURIComponent(orderNumber);
+      const res = await supabaseRequest(`orders?order_number=eq.${encoded}`, {
+        method: 'DELETE',
+        headers: { Prefer: 'return=minimal' }
+      });
+      if (!res.ok) {
+        console.warn('Supabase deleteOrderFromSupabase error:', res.error);
+      }
+      return res;
+    }
+
+    async function insertLoyaltyLedgerSupabase(email, delta, reason = 'Ajustare puncte', orderNumber = null) {
+      if (!isSupabaseConfigured() || !email || !Number.isFinite(Number(delta))) return { ok: false };
+      const payload = {
+        email: String(email).trim().toLowerCase(),
+        delta: Math.round(Number(delta)),
+        reason: String(reason || 'Ajustare puncte'),
+        order_number: orderNumber || null
+      };
+      const res = await supabaseRequest('loyalty_ledger', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        console.warn('Supabase insertLoyaltyLedgerSupabase error:', res.error);
+      }
+      return res;
+    }
+
+    async function syncFromSupabase(silent = false) {
+      if (!isSupabaseConfigured()) return;
+      try {
+        const [ordersRes, settingsRes] = await Promise.all([
+          supabaseRequest('orders?select=*&order=created_at.desc&limit=200'),
+          supabaseRequest('store_settings?select=settings,catalog_overrides&id=eq.default&limit=1')
+        ]);
+
+        if (ordersRes.ok && Array.isArray(ordersRes.data)) {
+          const sbOrders = ordersRes.data.map(mapSupabaseRowToOrder);
+          const mergedMap = new Map();
+          sbOrders.forEach(o => mergedMap.set(o.orderNumber, o));
+          state.orders.forEach(o => {
+            if (!mergedMap.has(o.orderNumber)) mergedMap.set(o.orderNumber, o);
+          });
+          state.orders = Array.from(mergedMap.values());
+          saveOrders();
+          renderHeroRecommendedCard();
+          renderAdminPanel();
+        } else if (!silent && ordersRes.error) {
+          setSheetsSyncStatus(`Eroare citire comenzi Supabase: ${ordersRes.error}`, true);
+        }
+
+        if (settingsRes.ok && Array.isArray(settingsRes.data) && settingsRes.data[0]) {
+          const row = settingsRes.data[0];
+          if (row.settings && typeof row.settings === 'object' && Object.keys(row.settings).length > 0) {
+            state.storeSettings = { ...DEFAULT_STORE_SETTINGS, ...row.settings };
+            saveStoreSettings();
+            applyStoreTextsToDOM();
+          }
+          if (row.catalog_overrides && typeof row.catalog_overrides === 'object' && Object.keys(row.catalog_overrides).length > 0) {
+            applyCatalogOverridesFromObject(row.catalog_overrides);
+            saveCatalogOverridesLocal();
+            syncCartItemImages();
+            renderCatalog();
+          }
+        }
+      } catch (err) {
+        if (!silent) {
+          setSheetsSyncStatus(`Eroare sincronizare Supabase: ${err.message || err}`, true);
+        }
+      }
     }
 
     async function postPayloadToGoogleSheets(payload) {
