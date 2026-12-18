@@ -945,7 +945,7 @@
             <button type="button" onclick="closeAdminModal()" aria-label="Închide panoul admin" class="w-10 h-10 rounded-full bg-kraft-200 hover:bg-kraft-300 text-espresso-900 text-lg font-bold flex items-center justify-center transition shrink-0">✕</button>
           </div>
         </div>
-        <div class="flex items-center gap-2 mt-3 overflow-x-auto no-scrollbar pb-1 min-w-0 w-full">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-3 pb-1 min-w-0 w-full">
           <button type="button" id="admin-tab-orders" onclick="switchAdminTab('orders')" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold bg-espresso-900 text-white transition">
             Comenzi
           </button>
@@ -1031,7 +1031,7 @@
               placeholder="Caută după nume client, număr comandă (NR-...) sau telefon..."
               class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-kraft-300 bg-kraft-50 text-xs text-espresso-900 focus:outline-none focus:ring-2 focus:ring-caramel-600"
             />
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div class="flex flex-wrap items-center gap-1.5">
               <button type="button" data-order-status="Toate" onclick="setAdminOrderStatusFilter('Toate')" class="admin-status-filter shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-espresso-900 text-white transition">Toate</button>
               <button type="button" data-order-status="Nouă" onclick="setAdminOrderStatusFilter('Nouă')" class="admin-status-filter shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-kraft-100 text-espresso-800 hover:bg-kraft-200 transition">Nouă</button>
               <button type="button" data-order-status="În pregătire" onclick="setAdminOrderStatusFilter('În pregătire')" class="admin-status-filter shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-kraft-100 text-espresso-800 hover:bg-kraft-200 transition">În pregătire</button>
@@ -1597,7 +1597,6 @@
       heroPrimaryCta: 'Descoperă cafeaua'
     };
 
-    // URL-ul implicit al Web App-ului Google Apps Script pentru toți vizitatorii (poate fi suprascris din Admin)
     const DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL = '';
     const NEWSLETTER_STORAGE_KEY = 'norra_newsletter_subscribers_v1';
     const NEWSLETTER_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -1651,9 +1650,7 @@
         } else {
           sessionStorage.removeItem('norra_admin_auth_v1');
         }
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function syncAdminVisibility() {
@@ -1802,9 +1799,7 @@
             return;
           }
         }
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
       state.reviews = DEFAULT_REVIEWS.map(r => ({ ...r }));
     }
 
@@ -1894,9 +1889,7 @@
       state.reviews.unshift({ author, role, product, rating, comment });
       try {
         localStorage.setItem('norra_coffee_reviews_v1', JSON.stringify(state.reviews));
-      } catch (err) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (err) {}
       renderReviews();
       e.target.reset();
       setReviewRating(5);
@@ -1962,9 +1955,7 @@
       const url = (input?.value || '').trim();
       try {
         localStorage.setItem('norra_sheets_webhook_url_v1', url);
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
       setSheetsSyncStatus(url ? 'URL-ul Google Sheets a fost salvat.' : 'URL-ul Google Sheets a fost șters.');
       showToast(url ? 'URL-ul Google Sheets a fost salvat.' : 'URL-ul Google Sheets a fost șters.');
       if (url) {
@@ -2208,9 +2199,7 @@
             product.image = customUrl;
           }
         });
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function saveCustomProductImages() {
@@ -3008,8 +2997,8 @@
         const active = key === tabName;
         if (cfg.btn) {
           cfg.btn.className = active
-            ? 'shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-espresso-900 text-white transition'
-            : 'shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-kraft-200/80 text-espresso-900 hover:bg-kraft-300 transition';
+            ? 'shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold bg-espresso-900 text-white transition'
+            : 'shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold bg-kraft-200/80 text-espresso-900 hover:bg-kraft-300 transition';
         }
         if (cfg.sec) {
           cfg.sec.classList.toggle('hidden', !active);
@@ -3030,18 +3019,14 @@
             return;
           }
         }
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
       state.storeSettings = { ...DEFAULT_STORE_SETTINGS };
     }
 
     function saveStoreSettings() {
       try {
         localStorage.setItem('norra_store_settings_v1', JSON.stringify(state.storeSettings));
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function buildCatalogOverridesObject() {
@@ -3084,17 +3069,13 @@
         if (!raw) return;
         const parsed = JSON.parse(raw);
         applyCatalogOverridesFromObject(parsed);
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function saveCatalogOverridesLocal() {
       try {
         localStorage.setItem('norra_catalog_overrides_v1', JSON.stringify(buildCatalogOverridesObject()));
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function initDefaultSelectedOptions() {
@@ -3122,17 +3103,13 @@
     function saveCart() {
       try {
         localStorage.setItem('norra_coffee_cart_v1', JSON.stringify(state.cart));
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function saveOrders() {
       try {
         localStorage.setItem('norra_coffee_orders_v1', JSON.stringify(state.orders));
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function applyStoreTextsToDOM() {
@@ -3181,9 +3158,7 @@
     function saveLoyaltyAdjustments(list) {
       try {
         localStorage.setItem(LOYALTY_ADJUSTMENTS_STORAGE_KEY, JSON.stringify(list || []));
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function applyLoyaltyAdjustment(emailRaw, deltaVal, noteText) {
@@ -3345,9 +3320,7 @@
             renderCatalog();
           }
         }
-      } catch (e) {
-        // Ignoră erorile de rețea la pornire
-      }
+      } catch (e) {}
     }
 
     loadStoreSettings();
@@ -4369,9 +4342,7 @@
     function saveNewsletterSubscribers(list) {
       try {
         localStorage.setItem(NEWSLETTER_STORAGE_KEY, JSON.stringify(list || []));
-      } catch (e) {
-        // Ignoră restricțiile de storage
-      }
+      } catch (e) {}
     }
 
     function addNewsletterSubscriber(emailRaw) {
@@ -4507,10 +4478,8 @@
       renderAdminSubscribersTab();
       syncAdminVisibility();
 
-      // Sincronizează automat setările publice salvate în Google Sheets pentru toți vizitatorii
       loadPublicSettingsFromSheets();
 
-      // Evenimente login Admin
       document.getElementById('admin-login-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const emailVal = (document.getElementById('admin-login-email').value || '').trim().toLowerCase();
@@ -4537,7 +4506,6 @@
       document.getElementById('cart-backdrop').addEventListener('click', closeCartDrawer);
       document.getElementById('proceed-checkout-btn').addEventListener('click', openCheckoutModal);
 
-      // Meniu Mobil
       const mobileMenuBtn = document.getElementById('mobile-menu-btn');
       const mobileMenu = document.getElementById('mobile-menu');
       mobileMenuBtn.addEventListener('click', () => mobileMenu.classList.toggle('hidden'));
@@ -4545,7 +4513,6 @@
         link.addEventListener('click', () => mobileMenu.classList.add('hidden'));
       });
 
-      // Căutare
       const searchToggle = document.getElementById('search-toggle-btn');
       const searchContainer = document.getElementById('search-bar-container');
       const searchInput = document.getElementById('catalog-search-input');
@@ -4569,7 +4536,6 @@
         renderCatalog();
       });
 
-      // Filtre
       document.querySelectorAll('.filter-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           state.filter = btn.dataset.filter;
@@ -4583,7 +4549,6 @@
         });
       });
 
-      // Checkout submit
       document.getElementById('checkout-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const formData = new FormData(e.target);
@@ -4670,7 +4635,6 @@
         showToast(`Comanda #${orderNumber} a fost plasată cu succes!`);
       });
 
-      // Accordion FAQ
       document.querySelectorAll('.faq-trigger').forEach(trigger => {
         trigger.addEventListener('click', () => {
           const content = trigger.nextElementSibling;
@@ -4681,7 +4645,6 @@
         });
       });
 
-      // Newsletter
       document.getElementById('newsletter-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const emailInput = e.target.querySelector('input[type="email"]');
@@ -4693,7 +4656,6 @@
         );
       });
 
-      // Închidere modaluri la click pe fundal
       MODAL_IDS.forEach(id => {
         document.getElementById(id).addEventListener('click', (e) => {
           if (e.target.id === id) {
@@ -4704,7 +4666,6 @@
         });
       });
 
-      // Închidere modaluri și coș cu tasta Escape
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
         MODAL_IDS.forEach(id => {
