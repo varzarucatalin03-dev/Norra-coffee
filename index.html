@@ -1598,6 +1598,10 @@
     };
 
     const DEFAULT_GOOGLE_SHEETS_WEBHOOK_URL = '';
+    const SUPABASE_CONFIG = {
+      url: 'https://leniyimdacrtjuestsng.supabase.co',
+      publishableKey: 'sb_publishable_gy3P06NgCgLpdeszJPGg2A_Hwqu-vnz'
+    };
     const NEWSLETTER_STORAGE_KEY = 'norra_newsletter_subscribers_v1';
     const NEWSLETTER_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
     const LOYALTY_ADJUSTMENTS_STORAGE_KEY = 'norra_loyalty_adjustments_v1';
@@ -1970,6 +1974,217 @@
       el.className = isError
         ? 'text-xs text-red-700 font-semibold mt-0.5'
         : 'text-xs text-espresso-700 mt-0.5';
+    }
+
+    // =====================================================================
+    // SUPABASE REST CLIENT (Pasul 1: orders, loyalty_ledger, store_settings)
+    // =====================================================================
+    function isSupabaseConfigured() {
+      return Boolean(
+        SUPABASE_CONFIG &&
+        typeof SUPABASE_CONFIG.url === 'string' &&
+        SUPABASE_CONFIG.url.startsWith('https://') &&
+        SUPABASE_CONFIG.publishableKey
+      );
+    }
+
+    async function supabaseRequest(path, options = {}) {
+      if (!isSupabaseConfigured()) {
+        return { ok: false, error: 'Supabase neconfigurat' };
+      }
+      const baseUrl = SUPABASE_CONFIG.url.replace(/\/+$/, '');
+      const headers = {
+        apikey: SUPABASE_CONFIG.publishableKey,
+        Authorization: `Bearer ${SUPABASE_CONFIG.publishableKey}`,
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      };
+      try {
+        const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
+          ...options,
+          headers
+        });
+        const text = await res.text();
+        let data = null;
+        if (text) {
+          try { data = JSON.parse(text); } catch (e) { data = text; }
+        }
+        if (!res.ok) {
+          return { ok: false, status: res.status, error: data?.message || text || `HTTP ${res.status}` };
+        }
+        return { ok: true, data };
+      } catch (err) {
+        return { ok: false, error: err.message || 'Eroare rețea Supabase' };
+      }
+    }
+
+    function mapOrderToSupabaseRow(order) {
+      const c = order.customer || {};
+      return {
+        order_number: order.orderNumber,
+        status: order.status || 'Nouă',
+        customer_fullname: c.fullname || 'Client',
+        customer_phone: c.phone || '',
+        customer_email: c.email || '',
+        customer_city: c.city || '',
+        customer_address: c.address || '',
+        payment_method: c.payment || 'Ramburs la curier',
+        payment_status: order.paymentStatus || 'Neplătită',
+        items: Array.isArray(order.items) ? order.items : [],
+        subtotal: Number(order.subtotal || 0),
+        discount: Number(order.discount || 0),
+        loyalty_discount: Number(order.loyaltyDiscount || 0),
+        shipping: Number(order.shipping || 0),
+        total: Number(order.total || 0),
+        admin_note: order.adminNote || '',
+        courier_name: order.courierName || null,
+        awb_number: order.awbNumber || null,
+        invoice_number: order.invoiceNumber || null
+      };
+    }
+
+    function mapSupabaseRowToOrder(row) {
+      return {
+        id: row.id || `sb-${row.order_number}`,
+        orderNumber: row.order_number,
+        status: row.status || 'Nouă',
+        createdAt: row.created_at ? new Date(row.created_at).toLocaleString('ro-RO') : '',
+        subtotal: Number(row.subtotal || 0),
+        discount: Number(row.discount || 0),
+        loyaltyDiscount: Number(row.loyalty_discount || 0),
+        shipping: Number(row.shipping || 0),
+        total: Number(row.total || 0),
+        adminNote: row.admin_note || '',
+        courierName: row.courier_name || '',
+        awbNumber: row.awb_number || '',
+        invoiceNumber: row.invoice_number || '',
+        paymentStatus: row.payment_status || 'Neplătită',
+        items: Array.isArray(row.items) ? row.items : [],
+        customer: {
+          fullname: row.customer_fullname || 'Client',
+          phone: row.customer_phone || '',
+          email: row.customer_email || '',
+          city: row.customer_city || '',
+          address: row.customer_address || '',
+          payment: row.payment_method || 'Ramburs la curier'
+        }
+      };
+    }
+
+    async function syncOrderToSupabase(order) {
+      if (!order || !order.orderNumber) return { ok: false };
+      const res = await supabaseRequest('orders?on_conflict=order_number', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify(mapOrderToSupabaseRow(order))
+      });
+      if (!res.ok) {
+        console.warn('Supabase syncOrderToSupabase error:', res.error);
+      }
+      return res;
+    }
+
+    async function deleteOrderFromSupabase(orderNumber) {
+      if (!orderNumber) return { ok: false };
+      return supabaseRequest(`orders?order_number=eq.${encodeURIComponent(orderNumber)}`, {
+        method: 'DELETE'
+      });
+    }
+
+    async function insertLoyaltyLedgerSupabase(email, delta, reason, orderNumber = null) {
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const numDelta = Number(delta || 0);
+      if (!cleanEmail || !numDelta) return { ok: false };
+      return supabaseRequest('loyalty_ledger', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          delta: numDelta,
+          reason: reason || 'Ajustare puncte',
+          order_number: orderNumber
+        })
+      });
+    }
+
+    async function syncFromSupabase(silent = false) {
+      if (!isSupabaseConfigured()) return;
+      try {
+        const [ordersRes, loyaltyRes, settingsRes] = await Promise.all([
+          supabaseRequest('orders?select=*&order=created_at.desc'),
+          supabaseRequest('loyalty_ledger?select=*&order=created_at.desc'),
+          supabaseRequest('store_settings?id=eq.default&select=*')
+        ]);
+
+        if (ordersRes.ok && Array.isArray(ordersRes.data)) {
+          const sbOrders = ordersRes.data.map(mapSupabaseRowToOrder);
+          const merged = new Map();
+          sbOrders.forEach(o => merged.set(o.orderNumber, o));
+          state.orders.forEach(o => {
+            if (!merged.has(o.orderNumber)) merged.set(o.orderNumber, o);
+          });
+          state.orders = Array.from(merged.values());
+          saveOrders();
+        }
+
+        if (loyaltyRes.ok && Array.isArray(loyaltyRes.data)) {
+          const existingAdj = loadLoyaltyAdjustments();
+          const byKey = new Set(existingAdj.map(a => `${a.email}|${a.orderNumber || ''}|${a.delta}|${a.note}`));
+          loyaltyRes.data.forEach(row => {
+            const entry = {
+              email: String(row.email || '').trim().toLowerCase(),
+              delta: Number(row.delta || 0),
+              orderNumber: row.order_number || null,
+              note: row.reason || 'Supabase',
+              date: row.created_at ? new Date(row.created_at).toLocaleString('ro-RO') : ''
+            };
+            const k = `${entry.email}|${entry.orderNumber || ''}|${entry.delta}|${entry.note}`;
+            if (entry.email && !byKey.has(k)) {
+              byKey.add(k);
+              existingAdj.push(entry);
+            }
+          });
+          saveLoyaltyAdjustments(existingAdj);
+        }
+
+        if (settingsRes.ok && Array.isArray(settingsRes.data) && settingsRes.data[0]) {
+          const row = settingsRes.data[0];
+          if (row.settings && Object.keys(row.settings).length > 0) {
+            state.storeSettings = { ...DEFAULT_STORE_SETTINGS, ...row.settings };
+            saveStoreSettings();
+            applyStoreTextsToDOM();
+          }
+          if (row.catalog_overrides && Object.keys(row.catalog_overrides).length > 0) {
+            applyCatalogOverridesFromObject(row.catalog_overrides);
+            saveCatalogOverridesLocal();
+            renderCatalog();
+          }
+        }
+
+        renderHeroRecommendedCard();
+        renderAdminPanel();
+        renderAdminLoyaltyTab();
+        updateCartUI();
+        if (!silent) {
+          showToast('Datele au fost sincronizate cu Supabase.');
+        }
+      } catch (e) {
+        if (!silent) {
+          showToast('Nu s-a putut finaliza sincronizarea cu Supabase.');
+        }
+      }
+    }
+
+    async function pushStoreSettingsToSupabase() {
+      if (!isSupabaseConfigured()) return;
+      await supabaseRequest('store_settings?id=eq.default', {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          settings: state.storeSettings,
+          catalog_overrides: buildCatalogOverridesObject()
+        })
+      });
     }
 
     async function postPayloadToGoogleSheets(payload) {
@@ -3166,13 +3381,15 @@
       const delta = Number(deltaVal);
       if (!email || !Number.isFinite(delta) || delta === 0) return;
       const list = loadLoyaltyAdjustments();
+      const note = String(noteText || (delta > 0 ? 'Ajustare manuală +' : 'Utilizare puncte'));
       list.unshift({
         email,
         delta,
-        note: String(noteText || (delta > 0 ? 'Ajustare manuală +' : 'Utilizare puncte')),
+        note,
         date: new Date().toLocaleString('ro-RO')
       });
       saveLoyaltyAdjustments(list);
+      insertLoyaltyLedgerSupabase(email, delta, note, null);
       renderAdminLoyaltyTab();
       renderAdminPanel();
       updateCartUI();
@@ -3189,14 +3406,16 @@
       const alreadySaved = list.some(adj => adj && adj.orderNumber && adj.orderNumber === order.orderNumber && Number(adj.delta) > 0);
       if (alreadySaved) return false;
 
+      const note = `Comanda #${order.orderNumber}`;
       list.unshift({
         email,
         delta: pts,
         orderNumber: order.orderNumber,
-        note: `Comanda #${order.orderNumber}`,
+        note,
         date: order.createdAt || new Date().toLocaleString('ro-RO')
       });
       saveLoyaltyAdjustments(list);
+      insertLoyaltyLedgerSupabase(email, pts, note, order.orderNumber);
       return true;
     }
 
@@ -4110,6 +4329,7 @@
         ensureLoyaltyPointsPersistedForOrder(order);
       }
       saveOrders();
+      syncOrderToSupabase(order);
       renderAdminPanel();
       showToast(`Comanda #${order.orderNumber} este acum „${newStatus}”.`);
 
@@ -4127,6 +4347,7 @@
       if (!order) return;
       order.adminNote = (noteText || '').trim();
       saveOrders();
+      syncOrderToSupabase(order);
       showToast(`Notița pentru comanda #${order.orderNumber} a fost salvată.`);
       if (getSheetsWebhookUrl()) {
         updateOrderStatusInGoogleSheets(order, order.status || 'Nouă');
@@ -4146,6 +4367,9 @@
       }
       state.orders = state.orders.filter(o => o.id !== orderId);
       saveOrders();
+      if (targetOrder?.orderNumber) {
+        deleteOrderFromSupabase(targetOrder.orderNumber);
+      }
       renderHeroRecommendedCard();
       renderAdminPanel();
       showToast('Comanda a fost ștearsă.');
@@ -4161,6 +4385,7 @@
 
     function clearAllOrders() {
       if (state.orders.length === 0) return;
+      const toDelete = [...state.orders];
       state.orders.forEach(order => {
         if (order && order.status === 'Finalizată') {
           ensureLoyaltyPointsPersistedForOrder(order);
@@ -4168,6 +4393,9 @@
       });
       state.orders = [];
       saveOrders();
+      toDelete.forEach(o => {
+        if (o?.orderNumber) deleteOrderFromSupabase(o.orderNumber);
+      });
       renderHeroRecommendedCard();
       renderAdminPanel();
       showToast('Lista de comenzi a fost golită. Punctele clienților au fost păstrate.');
@@ -4479,7 +4707,7 @@
       syncAdminVisibility();
 
       loadPublicSettingsFromSheets();
-
+      syncFromSupabase(true);
       document.getElementById('admin-login-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const emailVal = (document.getElementById('admin-login-email').value || '').trim().toLowerCase();
@@ -4604,6 +4832,11 @@
 
         state.orders.unshift(newOrder);
         saveOrders();
+        syncOrderToSupabase(newOrder).then(res => {
+          if (!res.ok) {
+            showToast(`Comanda #${orderNumber} e salvată local, dar Supabase a respins: ${res.error || 'eroare'}`);
+          }
+        });
         renderHeroRecommendedCard();
         renderAdminPanel();
 
